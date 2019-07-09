@@ -1,8 +1,10 @@
 import unittest
 import numpy as np
+import os
 import Utilities.cartesian as cart
 import Utilities.coordSystems as coords
 import Utilities.fileIO as fIO
+
 
 class additionalAsserts(unittest.TestCase):
 
@@ -20,23 +22,96 @@ class additionalAsserts(unittest.TestCase):
 class Test_fileIO(additionalAsserts):
 
     def test_writeTextFile(self):
+
         lines = ["Test String 1\n", "Test String 2"]
-        filename = "testFilename.txt"
-        fIO.writeTextFile(lines, filename)
-        noFile = True
+        filename = "testWriteTextFile.txt"
+        # make sure the test file doesn't already exist 
+        try:
+            os.remove(filename)
+        except:
+            pass
+        
+        # use the test function to write the data to file
+        goodWrite = fIO.writeTextFile(lines, filename)
+        
+        # assume the file does exist
+        noFile = False
+        
+        # attempt to read the textfile back in
         try:
             with open(filename, 'r') as fh:
-                noFile = False
                 linesIn = fh.readlines()
                 fh.close()
-                self.assertEqual(linesIn, lines)
         except FileNotFoundError:
+            # if file doesn't exist then write function likely failed 
             noFile = True
         
-        self.assertEqual(False, noFile)
-        
-        
+        # remove the file for the next time round
+        try:
+            os.remove(filename)
+        except:
+            pass
 
+        # To pass the test the write function must return true, 
+        # the read in data must match the test data
+        # and the written file had to have been found
+        self.assertEqual(linesIn, lines)
+        self.assertEqual(False, noFile)
+        self.assertEqual(True, goodWrite)
+
+        
+    def test_readTextFile(self):
+
+        # generate the test data        
+        lines = ["Test String 1\n", "Test String 2"]
+        linesIn = []
+        filename = "testReadTextFile.txt"
+
+        # ensure file does not exist already
+        try:
+            os.remove(filename)
+        except:
+            pass
+
+        # assume that an error will occur
+        noError = False
+        
+        # assume file does exist
+        noFile = False
+
+        try:
+            # open the file for write 
+            with open(filename, 'w') as fh:
+                
+                # write the test data
+                for line in lines:
+                    fh.write(line)
+                
+                #close the file
+                fh.close()
+
+                # if we get to this point then the write function wrote something.                
+                noError = True
+        
+                # attempt to read in the data        
+                linesIn = fIO.readTextFile(filename)
+                
+
+        except FileNotFoundError:
+            # if the file wasn't found by the read file raise a flag
+            noFile = True
+
+        # delete test file
+        try:
+            os.remove(filename)
+        except:
+            pass
+        
+        # to pass the test the data readin from the file must match the output data
+        # and all the files exists flags must be correct. 
+        self.assertEqual(linesIn, lines)
+        self.assertEqual(True, noError)
+        self.assertEqual(False, noFile)
 
 
 class Test_CoordSystems(additionalAsserts):

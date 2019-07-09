@@ -100,7 +100,11 @@ class keyProc():
                         self.params[tokens[1]] = [ token for token in tokens[2:] ]
     
                     if (tokens[0]=='stringlistbuild'):
-                        self.params[tokens[1]].append(tuple(token for token in tokens[2:]))
+                        try: 
+                            self.params[tokens[1]].append( tuple( token for token in tokens[2:]) )
+                        except KeyError:
+                            self.params[tokens[1]] = []
+                            self.params[tokens[1]].append( tuple( token for token in tokens[2:]) )
                     
                     if (tokens[0]=='intlist'):
                         self.params[tokens[1]] = [ int(token) for token in tokens[2:] ]

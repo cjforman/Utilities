@@ -138,14 +138,17 @@ def readTextFile(filename):
 def writeTextFile(lines, filename):
     # print("writing:", filename, " with ", len(lines)-2, " monomers.")
     # write line data to file
+    success=False
     try:
         with open(filename, 'w') as f:
             for line in lines:
-                a=line
-                f.write(a)
-    except:
-        pass
-    return
+                f.write(line)
+            f.close()
+            success=True
+    except IOError as e:
+        print("I/O error({0}): {1}".format(e.errno, e.strerror))
+        success=False
+    return success
 
 def fileRootFromInfile(infile, root):
     if root in infile:
