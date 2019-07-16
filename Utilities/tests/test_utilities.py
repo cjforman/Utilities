@@ -4,6 +4,7 @@ import os
 import Utilities.cartesian as cart
 import Utilities.coordSystems as coords
 import Utilities.fileIO as fIO
+import Utilities.database as db
 
 
 class additionalAsserts(unittest.TestCase):
@@ -18,6 +19,21 @@ class additionalAsserts(unittest.TestCase):
         for i, j in zip(vec1, vec2):                    
             self.assertAlmostEqual(i, j, delta=delta)    
 
+class Test_database(additionalAsserts):
+    
+    def Test_add_property(self):
+        db = db.Database(db="test.db")
+        property_names = np.random.random(10)
+        for property_name in property_names:
+            db.add_property(property_name, np.random.random(10))
+             
+        propertyList = []
+        for property_name in property_names:
+            propertyList.append(db.get_property(property_name))
+            
+        for property_name, value in zip(property_names, propertyList):
+            self.assert_equal(property_name, value.value)
+        
 
 class Test_fileIO(additionalAsserts):
 
