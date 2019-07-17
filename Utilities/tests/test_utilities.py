@@ -4,7 +4,7 @@ import os
 import Utilities.cartesian as cart
 import Utilities.coordSystems as coords
 import Utilities.fileIO as fIO
-import Utilities.database as db
+import Utilities.database as dbase
 
 
 class additionalAsserts(unittest.TestCase):
@@ -21,19 +21,35 @@ class additionalAsserts(unittest.TestCase):
 
 class Test_database(additionalAsserts):
     
-    def Test_add_property(self):
-        db = db.Database(db="test.db")
-        property_names = np.random.random(10)
-        for property_name in property_names:
-            db.add_property(property_name, np.random.random(10))
-             
-        propertyList = []
-        for property_name in property_names:
-            propertyList.append(db.get_property(property_name))
-            
-        for property_name, value in zip(property_names, propertyList):
-            self.assert_equal(property_name, value.value)
+    def test_dbase(self):
+        if os.path.isfile('test.sqlite'):
+            os.remove('test.sqlite')
+        db = dbase.Database(db="test.sqlite")
         
+        names = np.random.random(10)
+        
+        for name in names:
+            db.add_record_to_test(name)
+
+        newNames = []            
+        for name in names:
+            newNames.append(db.check_test_record(name))
+            
+        # get the test records we added one by one            
+        for name, newName in zip(names, newNames):
+            self.assertAlmostEqual(name, float(newName.name), delta=1e-11)
+        
+        # get all the test records in one go
+        newNames2 = db.check_all_test_records()
+        
+        # assert we have the right number
+        self.assertAlmostEqual(len(newNames2), len(names), delta=1e-11)
+
+        # check we have all the added entries in the right order.
+        for name, newName in zip(names, newNames2):
+            self.assertAlmostEqual(name, float(newName.name), delta=1e-11)
+
+
 
 class Test_fileIO(additionalAsserts):
 
