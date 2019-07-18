@@ -2,25 +2,17 @@
 """
 import threading
 import os
-from sqlalchemy.ext.declarative import declarative_base 
-from sqlalchemy import create_engine, Column, Integer, String
-from sqlalchemy.orm import sessionmaker
-from imaplib import ParseFlags
+#from sqlalchemy.ext.declarative import declarative_base 
+from sqlalchemy import create_engine, Column, Integer, MetaData, Table
+from sqlalchemy.orm import sessionmaker, mapper
+
 
 __all__ = ["Database"]
 
 _schema_version = 1
 verbose=False
 
-Base = declarative_base()
-
-class TableForTesting(Base):
-    __tablename__ = "tbl_testingTable"
-    id = Column(Integer, primary_key=True)
-    name = Column(String)
-    
-    def __init__(self, name):
-        self.name=name
+#Base = declarative_base()
 
 class Database(object):
     """Database storage class
@@ -58,6 +50,7 @@ class Database(object):
     engine = None
     session = None
     connection = None
+    metadata = None
         
     def __init__(self, db=":memory:", connect_string='sqlite:///%s', createdb=True):
 
@@ -70,7 +63,7 @@ class Database(object):
 
         # set up the engine which will manage the backend connection to the database
         self.engine = create_engine(connect_string % db, echo=verbose)
-
+        
         if not newfile and not self._is_valid_database():
             raise IOError("existing file (%s) is not a valid database." % db)
         
@@ -90,7 +83,7 @@ class Database(object):
     def _is_valid_database(self):
         conn = self.engine.connect()
         result = True
-        # if (<test Condition for valid table>):
+        # if (<test Condition for valid database>):
         #    result = False
         conn.close()
         return result
@@ -102,7 +95,8 @@ class Database(object):
 
     def _update_schema(self):
         conn = self.engine.connect()
-        Base.metadata.create_all(bind=self.engine)
+        self.metadata = MetaData(bind=self.engine)
+        self.metadata.create_all()
         conn.close()
 
     def _check_schema_version(self):
@@ -115,17 +109,52 @@ class Database(object):
             raise IOError("database schema outdated, current (newest) version: "
                           "%d (%d)"%(schema, _schema_version))
 
-    def add_record_to_test(self, name, commit=True):
+    def add_records_to_table(self, cls, fields, valuesArray, commit=True):
+        ''' Creates an array of objects of class cls, and then populates the member variables
+        of that class using the valuesArray. The names of the member variables are held in the fields
+        list. The list of objects are then added to the database. 
+        This allows completely arbitrary tables to be created at runtime.
+        Obviously it is up to the user to ensure that the names in the fields list match the 
+        class definition and the mapping to the database is all consistent. '''
+        
+        # create a list to store the instance of the record objects
+        objList = []
+        
+        # for every record in valuesArray
+        for values in valuesArray:
+            # create a record object from the empty class
+            obj = cls()
+            
+            # loop throught the fields and values in the records
+            for field, value in zip(fields, values):
+                # set the object attributes
+                setattr(obj, field, value)
+            # add object to list
+            objList.append(obj)
+        
+        # grab the lock
         self.lock.acquire()
-        self.session.add(TableForTesting(name))
+        
+        # add all objects to database
+        self.session.add_all(objList)
+        
+        # commit if requested (default is True)
         if commit:
             self.session.commit()
+        
+        # release the lock
         self.lock.release()
 
-    def check_test_record(self, name):
-        return self.session.query(TableForTesting).filter_by(name=name).first()
-    
-    def check_all_test_records(self):
-        return self.session.query(TableForTesting, TableForTesting.name).all()
-    
-    
+    def make_Table(self, cls, name, primary_id, columnNames, columnTypes):
+        ''' Creates a table object in the metadata which is then mapped to the class cls,
+        allowing record objects to be created using that class.  The list of column Names and column Types must be
+        the same length. The types can be either Integer, Float, String or pickleType'''
+        if len(columnNames)==len(columnTypes):
+            t = Table( name,
+                       self.metadata,
+                       Column(primary_id, Integer, primary_key=True),
+                       *(Column(name, colType) for name, colType in zip(columnNames, columnTypes)))
+            self.metadata.create_all()
+            mapper(cls, t)
+        else:
+            raise Exception("Number of column names does not match number of column types.")

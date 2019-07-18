@@ -5,6 +5,7 @@ import Utilities.cartesian as cart
 import Utilities.coordSystems as coords
 import Utilities.fileIO as fIO
 import Utilities.database as dbase
+from sqlalchemy.sql.sqltypes import Float
 
 
 class additionalAsserts(unittest.TestCase):
@@ -19,37 +20,49 @@ class additionalAsserts(unittest.TestCase):
         for i, j in zip(vec1, vec2):                    
             self.assertAlmostEqual(i, j, delta=delta)    
 
+
+class TableForTesting(object):
+    pass
+
 class Test_database(additionalAsserts):
     
     def test_dbase(self):
         if os.path.isfile('test.sqlite'):
             os.remove('test.sqlite')
+        # create database
         db = dbase.Database(db="test.sqlite")
-        
-        names = np.random.random(10)
-        
-        for name in names:
-            db.add_record_to_test(name)
 
-        newNames = []            
-        for name in names:
-            newNames.append(db.check_test_record(name))
-            
-        # get the test records we added one by one            
-        for name, newName in zip(names, newNames):
-            self.assertAlmostEqual(name, float(newName.name), delta=1e-11)
+        numFields = 10
+        numRecords = 20
+
+        import string
+        import random
         
-        # get all the test records in one go
-        newNames2 = db.check_all_test_records()
+        # set up the alphabet
+        letters = string.ascii_lowercase
         
+        # generate some random field names
+        fieldNames = [ ''.join(random.choice(letters) for _ in range(10)) for _ in range(numFields) ]
+
+        # generate the mapping between testTable class and the database using the randomly generated fieldnames
+        db.make_Table(TableForTesting, "tbl_test_table", 'id', fieldNames, [Float]*(numFields))
+        
+        # set up a value array to go into table
+        valArray = np.random.rand(numRecords, numFields)
+        
+        # add the valArray to the table
+        db.add_records_to_table(TableForTesting, fieldNames, valArray, True) 
+        
+        # query the database to retrieve the table
+        retrievedValues = db.session.query(TableForTesting).all()
+
         # assert we have the right number
-        self.assertAlmostEqual(len(newNames2), len(names), delta=1e-11)
+        self.assertAlmostEqual(len(retrievedValues), numRecords, delta=1e-11)
 
-        # check we have all the added entries in the right order.
-        for name, newName in zip(names, newNames2):
-            self.assertAlmostEqual(name, float(newName.name), delta=1e-11)
-
-
+        # check the retrieved records perefectly match the input values and randomly chosen fieldnames            
+        for inputRecord, retrievedRecord in zip(valArray, retrievedValues):
+            for value, fieldName in zip(inputRecord, fieldNames):
+                self.assertAlmostEqual(value, getattr(retrievedRecord, fieldName), delta=1e-11)
 
 class Test_fileIO(additionalAsserts):
 
