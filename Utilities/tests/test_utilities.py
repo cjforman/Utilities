@@ -1,12 +1,16 @@
 import unittest
 import numpy as np
 import os
+import copy as cp
 import Utilities.cartesian as cart
 import Utilities.coordSystems as coords
 import Utilities.fileIO as fIO
 import Utilities.database as dbase
-from sqlalchemy.sql.sqltypes import Float
+import Utilities.database.column_dict as cd
+from sqlalchemy import Column, Float, Integer
+from sqlalchemy.ext.declarative import declarative_base
 
+Base = declarative_base()
 
 class additionalAsserts(unittest.TestCase):
 
@@ -21,16 +25,28 @@ class additionalAsserts(unittest.TestCase):
             self.assertAlmostEqual(i, j, delta=delta)    
 
 
-class TableForTesting(object):
-    pass
+class TableForTesting(Base):
+    __tablename__ = 'tbl_testing'
+    _id = Column(Integer, primary_key=True) 
+
+    
+class TableForTestingRelationship1(Base):
+    __tablename__ = 'tbl_relationship1'
+    _id = Column(Integer, primary_key=True) 
+
+
+class TableForTestingRelationship2(Base):
+    __tablename__ = 'tbl_relationship2'
+    _id = Column(Integer, primary_key=True) 
+
 
 class Test_database(additionalAsserts):
     
-    def test_dbase(self):
-        if os.path.isfile('test.sqlite'):
-            os.remove('test.sqlite')
+    def test_dbase_no_table(self):
+        if os.path.isfile('test2.sqlite'):
+            os.remove('test2.sqlite')
         # create database
-        db = dbase.Database(db="test.sqlite")
+        db = dbase.Database(db="test2.sqlite")
 
         numFields = 10
         numRecords = 20
@@ -45,7 +61,44 @@ class Test_database(additionalAsserts):
         fieldNames = [ ''.join(random.choice(letters) for _ in range(10)) for _ in range(numFields) ]
 
         # generate the mapping between testTable class and the database using the randomly generated fieldnames
-        db.make_Table(TableForTesting, "tbl_test_table", 'id', fieldNames, [Float]*(numFields))
+        #db.make_Table(TableForTesting, "tbl_test_table", 'id', fieldNames, [Float]*(numFields))
+        
+        # set up a value array to go into table
+        valArray = np.random.rand(numRecords, numFields)
+
+        # add the valArray to the table - should fail due to absence of table in the database
+        success = db.add_records_to_table(TableForTesting, fieldNames, valArray, True) 
+        
+        if success==False:
+            print("sqlAlchemy OperationalError detected. Test successful.\n")
+        
+        self.assertEqual(success, False)
+    
+    def test_dbase_basic_table(self):
+        if os.path.isfile('test.sqlite'):
+            os.remove('test.sqlite')
+        # create database
+        db = dbase.Database(db="test.sqlite")
+
+        numFields = 10
+        numRecords = 20
+
+        import string
+        import random
+        
+        # set up the alphabet
+        letters = string.ascii_lowercase
+        
+        # create a list of column Defining objects
+        colDictList = []  
+        for _ in range(numFields):
+            colDict = cd( ''.join(random.choice(letters)), Float, foreignKey=None, foreignClass=None, foreignTableName='', foreignColName='', primaryJoinString='', relationshipName='')
+            colDictList.append( cp.copy(colDict) )
+
+        fieldNames = [colDict.columnDict['colName'] for colDict in colDictList]
+
+        # generate the mapping between testTable class and the database using the randomly generated fieldnames
+        db.make_Table(TableForTesting, colDictList)
         
         # set up a value array to go into table
         valArray = np.random.rand(numRecords, numFields)
@@ -63,6 +116,105 @@ class Test_database(additionalAsserts):
         for inputRecord, retrievedRecord in zip(valArray, retrievedValues):
             for value, fieldName in zip(inputRecord, fieldNames):
                 self.assertAlmostEqual(value, getattr(retrievedRecord, fieldName), delta=1e-11)
+
+    def test_dbase_relation_between_tables(self):
+        if os.path.isfile('test_relationship.sqlite'):
+            os.remove('test_relationship.sqlite')
+        # create database
+        db = dbase.Database(db="test_relationship.sqlite")
+
+        numFieldsTable1 = 5
+        numFieldsTable2 = 5
+        numRecords = 20
+
+        import string
+        import random
+        
+        # set up the alphabet
+        letters = string.ascii_lowercase
+
+        # create a list of column Defining objects
+        colDictListTable1 = []  
+        for _ in range(numFieldsTable1):
+            colDict = cd( ''.join(random.choice(letters)), Float, foreignKey=None, foreignClass=None, foreignTableName='', foreignColName='', primaryJoinString='', relationshipName='')
+            colDictListTable1.append( cp.copy(colDict) )
+
+        fieldNamesTable1 = [colDict.columnDict['colName'] for colDict in colDictListTable1]
+
+        # generate the mapping between testTable class and the database using the randomly generated fieldnames
+        db.make_Table(TableForTesting, colDictListTable1)
+        
+        # set up a value array to go into table
+        valArray = np.random.rand(numRecords, numFieldsTable1)
+        
+        # add the valArray to the table
+        db.add_records_to_table(TableForTesting, fieldNamesTable1, valArray, True) 
+
+
+
+        # ***** UP to Here *******
+        # create a list of column Defining objects
+        colDictListTable2 = []  
+        for _ in range(numFieldsTable1):
+            colDict = cd( ''.join(random.choice(letters)), Float, foreignKey=None, foreignClass=None, foreignTableName='', foreignColName='', primaryJoinString='', relationshipName='')
+            colDictListTable1.append( cp.copy(colDict) )
+
+
+
+
+
+        # pick the number of fields to join between the tables - must be at least 1 and no more than numfieldsTable1
+        numJoinedFields = random.randint(1, numFieldsTable1 - 1 ) 
+
+        # select the fields from table 1 to join to randomly in table 2. Put them in table2 in the first N columns. No repetitions 
+        joinedFields = []
+        while len(joinedFields) < numJoinedFields:
+            fieldNum = random.randint(1, numFieldsTable1 - 1 )
+            if not fieldNum in joinedFields:
+                joinedFields.append(fieldNum)  
+
+        # nucleate the joined name array with the field names from table1 
+        fieldNames2_joined = [ fieldNames1[ joinedField ] for joinedField in joinedFields ]  
+        
+        # generate the info needed about the foreign table in the first fields of foreignKeyInfo    
+        foreignKeyInfo = [ [table1Name, TableForTestingJoins1, joinedFieldname, 'rel_' + joinedFieldname] for joinedFieldname in fieldNames2_joined ] 
+
+        # add the remaining fields from table 2. 
+        fieldNames2_joined += fieldNames2
+
+        # append the empty foreign key info markers for remainging fields.  
+        foreignKeyInfo += [''] * numFieldsTable2
+        
+        # generate the mapping between testTable2 class and the database using the randomly generated fieldnames, and the foreignKeyInfo
+        db.make_Table(TableForTestingJoins2, table2Name, 'id', fieldNames2_joined, [Float]*(len(fieldNames2_joined)), foreignKeyInfo=foreignKeyInfo )
+                
+        # set up a value array to go into table1
+        valArray1 = np.random.rand(numRecords, numFieldsTable1)
+        valArray2 = np.random.rand(numRecords, numFieldsTable2)
+
+        # retrieve data        
+        joinedValArray = [ list1 + list2 for list1, list2 in zip(valArray1, valArray2) ]
+        
+        # add the valArray to the table 1
+        db.add_records_to_table(TableForTestingJoins1, fieldNames1, valArray1, True) 
+        db.add_records_to_table(TableForTestingJoins2, fieldNames2, valArray2, True) 
+
+        # query the database to retrieve the values from table2, which correspond to the quizzed values in Table 1 
+        retrievedValuesArray = []
+        for fieldName in fieldNames1:
+            retrievedValuesArray.append(self.session.query(TableForTestingJoins2).filter(getattr(TableForTestingJoins2, fieldName)==getattr(TableForTestingJoins1, fieldName)).all())
+        
+
+        for retrievedValues in retrievedValuesArray: 
+            # assert we have the right number
+            self.assertAlmostEqual(len(retrievedValues), numRecords, delta=1e-11)
+
+            # check the retrieved records perfectly match the input values and randomly chosen fieldnames            
+            for inputRecord, retrievedRecord in zip(joinedValArray, retrievedValues):
+                for value, fieldName in zip(inputRecord, fieldNames2_joined):
+                    self.assertAlmostEqual(value, getattr(retrievedRecord, fieldName), delta=1e-11)
+
+
 
 class Test_fileIO(additionalAsserts):
 
