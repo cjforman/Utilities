@@ -123,11 +123,13 @@ def saveXYZList(vectors, atomList, filename):
         zLines.append(atom + ' ' + str(v[0]) + ' ' + str(v[1]) + ' ' + str(v[2]) +   '\n')
     writeTextFile(zLines, filename)
 
-def readTextFile(filename):
+def readTextFile(filename, rstrip=True):
     #read line data in from file
     try:
         vst = open(filename, 'r')
         lines = vst.readlines()
+        if rstrip:
+            lines=lines.rstrip()
         vst.close()
     except IOError as e:
         print("I/O error({0}): {1}".format(e.errno, e.strerror))
