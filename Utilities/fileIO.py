@@ -129,7 +129,7 @@ def readTextFile(filename, rstrip=True):
         vst = open(filename, 'r')
         lines = vst.readlines()
         if rstrip:
-            lines=lines.rstrip()
+            lines=[ line.rstrip() for line in lines]
         vst.close()
     except IOError as e:
         print("I/O error({0}): {1}".format(e.errno, e.strerror))
