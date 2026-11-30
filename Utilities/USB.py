@@ -50,4 +50,10 @@ class USB(object):
 
 if __name__ == '__main__':
     sp = USB()
-    print(USB.serial_ports())
+    ports = sp.serial_ports()
+    if ports:
+        for port in ports:
+            print(port)
+    else:
+        print("No ports found.")
+    

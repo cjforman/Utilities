@@ -32,15 +32,45 @@ def XYZ2SphericalPolar(pos): # x, y, z to r, theta (el), phi (az)
     r = np.linalg.norm(pos)
     return np.array([r, np.arcsin(pos[2]/r), np.arctan2(pos[1], pos[0])])
 
-def cyl2XYZ(pos): # rho, phi (az), z to x, y, z
-    return np.array([pos[0] * np.cos(pos[1]), pos[0] * np.sin(pos[1]), pos[2]])
+def cyl2XYZ(pos, axis=np.array([0.0, 0.0, 1.0]), basePoint=np.array([0.0, 0.0, 0.0]), zeroPoint=np.array([1.0, 0.0, 0.0])): # rho, phi (az), z to x, y, z
+    if False in np.concatenate((axis==np.array([0.0, 0.0, 1.0]), basePoint==np.array([0.0, 0.0, 0.0]), zeroPoint==np.array([1.0, 0.0, 0.0]))):
+        nHat, zeroPhiVecHat, posPhiVecHat = cylBasis(axis=axis, basePoint=basePoint, zeroPoint=zeroPoint)    
+        return basePoint + pos[0] * np.cos(pos[1]) * zeroPhiVecHat + pos[0] * np.sin(pos[1]) * posPhiVecHat +pos[2] * nHat     
+    else:
+        return np.array([pos[0] * np.cos(pos[1]), 
+                 pos[0] * np.sin(pos[1]), 
+                 pos[2]])
+    
+def cylBasis(axis=np.array([0.0, 0.0, 1.0]), basePoint=np.array([0.0, 0.0, 0.0]), zeroPoint=np.array([1.0, 0.0, 0.0])):
 
-def XYZ2Cyl(pos):# x, y, z to rho, phi, z
-    # assume cylindrical axis is oriented along z axis
-    zVal = np.dot(pos, np.array([0.0, 0.0, 1.0]))
+    # ensure that axis is normalised
+    nHat = axis/np.linalg.norm(axis)
+    
+    # use the zero point vector to compute the vector perpendicular to the axis from which phi is measured. 
+    # Get the unit vector in this direction.
+    zeroPointZ = np.dot(zeroPoint - basePoint, nHat) # should be zero for a good zeroPoint, but doesn't matter if not. 
+    zeroPhiVec = zeroPoint - zeroPointZ * nHat - basePoint
+    zeroPhiVecHat =  zeroPhiVec/np.linalg.norm(zeroPhiVec)
+    
+    # compute the final basis vector for the cyl coords (defines the direction of +ve phi)
+    posPhiVecHat = np.cross(nHat, zeroPhiVecHat)
+
+    return nHat, zeroPhiVecHat, posPhiVecHat
+
+def XYZ2Cyl(pos, axis=np.array([0.0, 0.0, 1.0]), basePoint=np.array([0.0, 0.0, 0.0]), zeroPoint=np.array([1.0, 0.0, 0.0])):# x, y, z to rho, phi, z
+
+    if False in np.concatenate((axis==np.array([0.0, 0.0, 1.0]), basePoint==np.array([0.0, 0.0, 0.0]), zeroPoint==np.array([1.0, 0.0, 0.0]))):
+        nHat, zeroPhiVecHat, posPhiVecHat = cylBasis(axis=axis, basePoint=basePoint, zeroPoint=zeroPoint)
+    else:
+        nHat = axis
+        zeroPhiVecHat = zeroPoint 
+        posPhiVecHat = np.array([0.0, 1.0, 0.0])        
+        
+    # Get the z-parameter for the position point along the axis
+    zVal = np.dot(pos - basePoint, nHat)
     
     # get the vector in the radial direction
-    rhoVec = pos - zVal * np.array([0.0, 0.0, 1.0])
+    rhoVec = pos - zVal * axis - basePoint
     
     # establish the rho coordinate as magnitude of radial vector
     rho = np.linalg.norm(rhoVec)
@@ -49,14 +79,14 @@ def XYZ2Cyl(pos):# x, y, z to rho, phi, z
         # compute the unit vector in the radial direction
         rhoHat = rhoVec/rho
     else:
-        # if rho is zero then phi is undefined so just pick a direction for radial vector.
-        rhoHat= np.array([1.0, 0.0, 0.0])
+        # if rho is zero then phi is undefined so just pick a direction for a unit radial vector.
+        rhoHat = zeroPhiVecHat
         
-    # phi is azimuthal angle between rhoHat and x-axis, 
-    phi = np.arccos( np.dot( rhoHat, np.array( [1.0, 0.0 , 0.0] ) ) )
+    # phi is azimuthal angle between rhoHat and zeroPhiVecHat, 
+    phi = np.arccos( np.dot( rhoHat, zeroPhiVecHat ) )
     
     # check sign - positive phi is in positive y half-space and vice versa
-    if np.dot(np.array([0.0, 1.0, 0.0]), rhoHat) < 0.0 :
+    if np.dot(posPhiVecHat, rhoHat) < 0.0 :
         phi = -phi
     
     return np.array([rho, phi, zVal])
@@ -164,6 +194,10 @@ def axisFromHelix(xyzList):
     
     if len(xyzList)==2:
         return (xyzList[1] - xyzList[0])/np.linalg.norm((xyzList[1] - xyzList[0])) 
+
+    if len(xyzList)==3:
+        return (xyzList[2] - xyzList[0])/np.linalg.norm((xyzList[2] - xyzList[0])) 
+
     
     # compute tangent unit vectors of backbone
     TangentVectors = [ x- y for x, y in zip(xyzList[1:], xyzList[0:-1])]
@@ -347,14 +381,15 @@ def Dihedral(p1, p2, p3, p4):
     # BHat = m1Hat = n1Hat x b2Hat = nHat x THat)
     dihedral = None #assume failure
     TNB1 = constructTNBFrame(p1, p2, p3)
-    if TNB1.all()!=None:
+    if TNB1.all():
         TNB2 = constructTNBFrame(p2, p3, p4)
-        if TNB2.all()!=None:
+        if TNB2.all():
             # the dihedral is the angle between N2 (from TNB2) and N1 from TNB1, in the N1, B1 plane.
             dihedral = np.arctan2(-np.dot(TNB1[2], TNB2[1]), np.dot(TNB1[1], TNB2[1])) 
-    
-    if TNB1.any()==None or TNB2.any()==None:
-        dihedral=0.0
+        else:
+            dihedral = 0.0
+    else:
+        dihedral = 0.0
     
     return dihedral
 
@@ -735,7 +770,7 @@ def pickRandomPointUniformlyOnEllipsoidInAngRange(a, b, c, theta1, theta2, phi1,
 def pickRandomPointInUnitCircleInAngRange(phi1, phi2):
     ''' Picks a random point in cylindrical coordinates at z = 0 '''
     # pick a random direction in U, V space:
-    r = rnd.uniform(0.0, 1.0)
+    r = np.sqrt(rnd.uniform(0.0, 1.0))
     phi = pickRandomPointOnUnitCircleInAngRange(phi1, phi2)
     return phi, r
 
@@ -1084,6 +1119,8 @@ if __name__== '__main__':
     print( h, hSP, hXYZ )
     
 
+    print( "Cylindrical default basis" )
+
     aCyl = XYZ2Cyl(a)
     bCyl = XYZ2Cyl(b)
     cCyl = XYZ2Cyl(c)
@@ -1100,9 +1137,36 @@ if __name__== '__main__':
     eXYZCyl = cyl2XYZ(eCyl)
     fXYZCyl = cyl2XYZ(fCyl)
     gXYZCyl = cyl2XYZ(gCyl)
-    hXYZCyl = cyl2XYZ(hCyl)
+    hXYZCyl = cyl2XYZ(hCyl)  
 
-    print( "Cylindrical" )
+    print( a, aCyl, aXYZCyl )
+    print( b, bCyl, bXYZCyl )
+    print( c, cCyl, cXYZCyl )
+    print( d, dCyl, dXYZCyl )
+    print( e, eCyl, eXYZCyl )
+    print( f, fCyl, fXYZCyl )
+    print( g, gCyl, gXYZCyl )
+    print( h, hCyl, hXYZCyl )
+
+    print( "Cylindrical not default basis" )
+
+    aCyl = XYZ2Cyl(a, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]) )
+    bCyl = XYZ2Cyl(b, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    cCyl = XYZ2Cyl(c, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    dCyl = XYZ2Cyl(d, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    eCyl = XYZ2Cyl(e, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    fCyl = XYZ2Cyl(f, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    gCyl = XYZ2Cyl(g, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    hCyl = XYZ2Cyl(h, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+
+    aXYZCyl = cyl2XYZ(aCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    bXYZCyl = cyl2XYZ(bCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    cXYZCyl = cyl2XYZ(cCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    dXYZCyl = cyl2XYZ(dCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    eXYZCyl = cyl2XYZ(eCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    fXYZCyl = cyl2XYZ(fCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    gXYZCyl = cyl2XYZ(gCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]))
+    hXYZCyl = cyl2XYZ(hCyl, axis=np.array([0.0, 1.0, 0.0]), basePoint=np.array([1.0,1.0,1.0]), zeroPoint=np.array([1.0, 0.0, 0.0]) )
 
     print( a, aCyl, aXYZCyl )
     print( b, bCyl, bXYZCyl )
